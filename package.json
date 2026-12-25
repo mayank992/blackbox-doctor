@@ -1,0 +1,16 @@
+{
+  "name": "blackbox-doctor",
+  "version": "0.1.0",
+  "description": "Drop in a Betaflight blackbox log, get a plain-language diagnosis with fixes. Runs in your browser, nothing uploaded.",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "bin": { "blackbox-doctor": "bin/blackbox-doctor.js" },
+  "exports": { ".": "./src/core/index.js" },
+  "files": ["bin", "src"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "serve": "node scripts/serve.js"
+  },
+  "keywords": ["betaflight", "blackbox", "fpv", "drone", "pid", "tuning", "quadcopter", "log-analyzer"]
+}
