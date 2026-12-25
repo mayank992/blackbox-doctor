@@ -4,104 +4,61 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blackbox Doctor</title>
-  <meta name="claude:search" content="A free tool that reads a Betaflight FPV drone blackbox log in the browser and explains what is wrong in plain words, with fixes. Drop a .bbl or .bfl file to get a health score, a list of what to fix with steps, what looks good, and charts as evidence. Similar to PIDtoolbox or Blackbox Explorer, but focused on diagnosis.">
-  <meta name="description" content="Drop in a Betaflight blackbox log and get a plain-language diagnosis: noise, prop wash, overshoot, motor and battery problems, with the fix for each. Runs in your browser, nothing is uploaded.">
+  <meta name="claude:search" content="A free tool that reads a Betaflight FPV drone blackbox log in the browser and tells you in plain words what to fix. Drop a .bbl or .bfl file to get a score and up to three fixes, with charts and details behind one toggle. Similar to PIDtoolbox or Blackbox Explorer, but focused on diagnosis.">
+  <meta name="description" content="Drop in a Betaflight blackbox log and get told, in plain words, what to fix on your quad. Runs in your browser, nothing is uploaded.">
   <link rel="stylesheet" href="web/style.css">
 </head>
 <body>
-  <header class="bar">
-    <a class="brand" href="./"><span class="logo" aria-hidden="true"></span>Blackbox Doctor</a>
-    <button id="again" class="ghost" hidden>Check another log</button>
-  </header>
-
   <main>
-    <!-- Start screen -->
-    <section id="start">
-      <h1>What's wrong with my quad?</h1>
-      <p class="lead">Drop in a Betaflight blackbox log. You get a plain-language list of what to fix, how to fix it, and what already looks good.</p>
+    <header>
+      <a class="brand" href="./">Blackbox Doctor</a>
+    </header>
 
+    <section id="start">
+      <h1>Drop your blackbox log.<br>Get told what to fix.</h1>
       <label id="drop" class="drop">
         <input id="file" type="file" accept=".bbl,.bfl,.txt,.BBL,.BFL,.TXT">
-        <span class="drop-icon" aria-hidden="true"></span>
-        <strong>Drop your log here</strong>
-        <span>or tap to choose a .bbl / .bfl file</span>
+        <strong>Drop a .bbl or .bfl file</strong>
+        <span>or tap to choose one</span>
       </label>
-      <p class="privacy">Your log is read on this device and never uploaded.</p>
-      <p class="center"><button id="sample" class="ghost">No log yet? Try a sample flight</button></p>
-
-      <h2>Getting your log</h2>
-      <ol class="how">
-        <li><b>Before flying:</b> in the Betaflight app's Blackbox tab, set the logging rate to 2 kHz or higher.</li>
-        <li><b>Fly one pack</b> with some flips, rolls, punch-outs and throttle chops.</li>
-        <li><b>Plug in, open the Blackbox tab</b> and press "Save flash to file", or copy the file from the SD card.</li>
-        <li><b>Drop the file above.</b> Logs with several flights are fine.</li>
-      </ol>
+      <p class="small">Runs on your device. Nothing is uploaded. <button id="sample" class="link">Try a sample</button></p>
+      <details class="small help">
+        <summary>How do I get my log?</summary>
+        <p>In the Betaflight app, open the Blackbox tab, set logging to 2 kHz or more, fly a pack, then press "Save flash to file".</p>
+      </details>
     </section>
 
-    <!-- Loading -->
-    <section id="loading" class="loading" hidden>
-      <span class="spinner" aria-hidden="true"></span>
-      <p id="loading-text">Reading your log…</p>
+    <section id="loading" hidden>
+      <p class="small"><span class="spinner" aria-hidden="true"></span> <span id="loading-text">Reading your log…</span></p>
     </section>
 
-    <!-- Error -->
-    <section id="error" class="error" hidden>
-      <h2>I couldn't read that file</h2>
-      <p id="error-text"></p>
-      <ul>
-        <li>Make sure it's the .bbl or .bfl file from the Blackbox tab, not a CSV export.</li>
-        <li>An erased or empty flash gives an empty file. Fly a pack and download again.</li>
-      </ul>
-      <button class="primary" data-restart>Try another file</button>
+    <section id="error" hidden>
+      <h2>Couldn't read that file</h2>
+      <p id="error-text" class="small"></p>
+      <p class="small">Use the .bbl or .bfl file from the Blackbox tab, not a CSV.</p>
+      <button class="link" data-restart>Try another file</button>
     </section>
 
-    <!-- Report -->
     <section id="report" hidden>
-      <div id="overview"></div>
-      <nav id="flights" class="flights" aria-label="Flights in this log"></nav>
+      <div id="summary"></div>
+      <ol id="fix" class="fix"></ol>
 
-      <div id="summary" class="summary"></div>
-
-      <div id="fix-block">
-        <h2 id="fix-title">What to fix</h2>
-        <div id="fix"></div>
-      </div>
-      <div id="good-block">
-        <h2>Looking good</h2>
-        <ul id="good" class="good"></ul>
-      </div>
-      <div id="tips-block">
-        <h2>For a better reading next time</h2>
-        <div id="tips"></div>
-      </div>
-
-      <details id="evidence" class="evidence">
-        <summary>Show the charts behind this</summary>
-        <figure id="chart-step" class="chart">
-          <figcaption><b>How the quad follows your sticks.</b> Good: rises fast and sits on the dashed line. A big hump above it is bounce. <i class="k roll">roll</i> <i class="k pitch">pitch</i> <i class="k yaw">yaw</i></figcaption>
-          <canvas id="c-step"></canvas>
-        </figure>
-        <figure id="chart-noise" class="chart">
-          <figcaption><b>Vibration after filtering.</b> Good: low and flat. Grey is before filtering. <i class="k roll">roll</i> <i class="k pitch">pitch</i> <i class="k yaw">yaw</i> <i class="k raw">unfiltered</i></figcaption>
-          <canvas id="c-spectrum"></canvas>
-        </figure>
-        <figure id="chart-heat" class="chart">
-          <figcaption><b>Vibration by throttle</b> (<span id="heat-src"></span>). Bright lines that slope up are motors; bright lines that stay put are the frame.</figcaption>
-          <canvas id="c-heat" class="tall"></canvas>
-        </figure>
+      <details id="more" class="more">
+        <summary>More details</summary>
+        <div id="flights"></div>
+        <div id="details"></div>
+        <div id="charts">
+          <figure id="chart-step"><figcaption>How the quad follows your sticks (good: rises fast, sits on the dashed line)</figcaption><canvas id="c-step"></canvas></figure>
+          <figure id="chart-noise"><figcaption>Vibration after filtering (good: low and flat; grey is before filtering)</figcaption><canvas id="c-spectrum"></canvas></figure>
+          <figure id="chart-heat"><figcaption>Vibration by throttle (<span id="heat-src"></span>)</figcaption><canvas id="c-heat" class="tall"></canvas></figure>
+        </div>
+        <p><button id="share" class="link">Copy this report</button> to paste on Reddit or Discord.</p>
       </details>
 
-      <div class="share-row">
-        <button id="share" class="primary">Copy this report</button>
-        <span>Paste it on Reddit or Discord when you ask for tuning help.</span>
-      </div>
+      <p><button class="link" data-restart>Check another log</button></p>
     </section>
   </main>
-
-  <footer>
-    <span id="version"></span> · Free and open source · Reads logs with Betaflight's own parser ·
-    Suggestions are starting points: change one thing at a time and check motor temperature after each flight.
-  </footer>
+  <footer class="small"><span id="version"></span> · free and open source · <a href="https://github.com/mayank992/blackbox-doctor">GitHub</a></footer>
   <script type="module" src="dist/web/app.js"></script>
 </body>
 </html>

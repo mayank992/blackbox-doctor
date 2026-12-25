@@ -1,10 +1,14 @@
 // Tiny canvas charts, no dependencies. Enough for spectra, step responses and a heatmap.
-const COLORS = { roll: "#ff6b6b", pitch: "#4dabf7", yaw: "#ffd43b", raw: "#868e96", grid: "#2b2f36", text: "#9aa4b2" };
+const COLORS = { roll: "#ef4444", pitch: "#3b82f6", yaw: "#d4a00c", raw: "#9ca3af", grid: "#2b2f36", text: "#9aa4b2" };
 function setup(canvas) {
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     canvas.width = w * dpr;
     canvas.height = h * dpr;
+    // Grid and label colours follow the page theme (set by CSS on the canvas).
+    const cs = getComputedStyle(canvas);
+    COLORS.text = cs.color || COLORS.text;
+    COLORS.grid = cs.borderTopColor || COLORS.grid;
     const ctx = canvas.getContext("2d");
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
