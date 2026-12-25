@@ -1,0 +1,4 @@
+# Keep GitHub's language bar about the project's own code.
+dist/** linguist-generated=true
+src/vendor/** linguist-vendored=true
+samples/** linguist-vendored=true binary
