@@ -3,6 +3,7 @@
 // impulse response from many short windows, and integrate it into a step response.
 // Same idea as PID-Analyzer and PIDtoolbox.
 import { fft, ifft, hann, nextPow2 } from "./dsp.js";
+import type { Range, StepResult } from "./types.js";
 
 const WINDOW_S = 1.0;      // length of each analysed slice of flight
 const RESPONSE_S = 0.5;    // how much of the step response to keep
@@ -10,14 +11,14 @@ const MIN_INPUT = 100;     // deg/s of stick movement needed for a slice to coun
                            // e.g. angle mode, is closed-loop and gives a meaningless response)
 const CUT_HZ = 25;         // deconvolve below this; above it the estimate is mostly noise
 
-export function stepResponse(setpoint, gyro, rate, range) {
+export function stepResponse(setpoint: Float64Array, gyro: Float64Array, rate: number, range: Range): StepResult | null {
   const win = Math.round(WINDOW_S * rate);
   const size = nextPow2(win * 2); // zero-padded so the response doesn't wrap around
   const keep = Math.min(Math.round(RESPONSE_S * rate), win);
   if (win < 64 || range.end - range.start < win) return null;
 
   const w = hann(win);
-  const steps = [];
+  const steps: Float64Array[] = [];
   const sr = new Float64Array(size), si = new Float64Array(size);
   const gr = new Float64Array(size), gi = new Float64Array(size);
   const hr = new Float64Array(size), hi = new Float64Array(size);
@@ -61,7 +62,7 @@ export function stepResponse(setpoint, gyro, rate, range) {
     median[i] = col[col.length >> 1];
   }
 
-  const ms = (i) => (i / rate) * 1000;
+  const ms = (i: number): number => (i / rate) * 1000;
   let peak = -Infinity, peakAt = 0;
   for (let i = 0; i < keep; i++) if (median[i] > peak) { peak = median[i]; peakAt = i; }
   const settleFrom = Math.round(0.2 * rate);

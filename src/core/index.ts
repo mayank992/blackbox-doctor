@@ -3,21 +3,25 @@ import { loadBlackbox } from "./load.js";
 import { buildFlight } from "./flight.js";
 import { measure } from "./measure.js";
 import { diagnose, sortFindings, score, THRESHOLDS } from "./diagnose.js";
+import type { Charts, Flight, Measurements, ReportOrError } from "./types.js";
+
+export type * from "./types.js";
+export { isError } from "./types.js";
 
 export { THRESHOLDS };
 export const VERSION = "0.1.0";
 
 /** Keep at most `max` points of a curve (charts don't need thousands). */
-function thin(xs, ys, max, xMax = Infinity) {
-  const idx = [];
+function thin(xs: ArrayLike<number>, ys: ArrayLike<number> | null, max: number, xMax = Infinity): { x: number[]; y: number[] } {
+  const idx: number[] = [];
   for (let i = 0; i < xs.length && xs[i] <= xMax; i++) idx.push(i);
   const step = Math.max(1, Math.ceil(idx.length / max));
   const keep = idx.filter((_, j) => j % step === 0);
-  return { x: keep.map((i) => +xs[i].toFixed(2)), y: ys ? keep.map((i) => +ys[i].toPrecision(4)) : null };
+  return { x: keep.map((i) => +xs[i].toFixed(2)), y: ys ? keep.map((i) => +ys[i].toPrecision(4)) : [] };
 }
 
-function charts(fl, m) {
-  const c = {};
+function charts(fl: Flight, m: Measurements): Charts {
+  const c: Charts = { step: {} };
   const nz = m.noise;
   if (nz) {
     const f = nz.spectra.freqs, max = 220;
@@ -42,8 +46,7 @@ function charts(fl, m) {
       dynNotch: fl.sys.dyn_notch_min_hz ? [fl.sys.dyn_notch_min_hz, fl.sys.dyn_notch_max_hz] : null,
     };
   }
-  c.step = {};
-  for (const axis of ["roll", "pitch", "yaw"]) {
+  for (const axis of ["roll", "pitch", "yaw"] as const) {
     const s = m.step[axis];
     if (s) c.step[axis] = { ...thin(s.t, s.step, 160), overshootPct: s.overshootPct, t50: s.t50, windows: s.windows };
   }
@@ -56,9 +59,9 @@ function charts(fl, m) {
  * @param {ArrayBuffer|Uint8Array} data  raw .bbl/.bfl/.txt bytes
  * @returns {object[]} one report per flight in the file
  */
-export function analyze(data) {
+export function analyze(data: ArrayBuffer | Uint8Array): ReportOrError[] {
   return loadBlackbox(data).map((log) => {
-    if (log.error) return { index: log.index, error: log.error };
+    if ("error" in log) return { index: log.index, error: log.error };
     const fl = buildFlight(log);
     if (fl.n < 100) return { index: log.index, error: "This log is too short to analyse." };
     const m = measure(fl);

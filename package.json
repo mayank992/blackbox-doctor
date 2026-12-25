@@ -4,13 +4,44 @@
   "description": "Drop in a Betaflight blackbox log, get a plain-language diagnosis with fixes. Runs in your browser, nothing uploaded.",
   "type": "module",
   "license": "GPL-3.0-or-later",
-  "bin": { "blackbox-doctor": "bin/blackbox-doctor.js" },
-  "exports": { ".": "./src/core/index.js" },
-  "files": ["bin", "src"],
-  "engines": { "node": ">=18" },
+  "bin": {
+    "blackbox-doctor": "dist/bin/blackbox-doctor.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/src/core/index.d.ts",
+      "default": "./dist/src/core/index.js"
+    }
+  },
+  "files": [
+    "dist/src",
+    "dist/bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "build": "node scripts/build.js",
+    "test": "node scripts/build.js && node --test dist/test/*.test.js",
+    "typecheck": "tsc --noEmit",
     "serve": "node scripts/serve.js"
   },
-  "keywords": ["betaflight", "blackbox", "fpv", "drone", "pid", "tuning", "quadcopter", "log-analyzer"]
+  "keywords": [
+    "betaflight",
+    "blackbox",
+    "fpv",
+    "drone",
+    "pid",
+    "tuning",
+    "quadcopter",
+    "log-analyzer"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  },
+  "types": "dist/src/core/index.d.ts"
 }

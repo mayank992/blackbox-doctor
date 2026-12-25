@@ -2,7 +2,8 @@
 // Command line: blackbox-doctor <log.bbl> [--json] [--flight N]
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { analyze, VERSION } from "../src/core/index.js";
+import { analyze, VERSION, isError } from "../src/core/index.js";
+import type { ReportOrError, Severity } from "../src/core/index.js";
 
 const args = process.argv.slice(2);
 const json = args.includes("--json");
@@ -23,10 +24,10 @@ Usage: blackbox-doctor <log.bbl|.bfl|.txt> [--json] [--flight N]
 if (!args.includes("--verbose")) console.debug = () => {};
 
 const color = process.stdout.isTTY && !json;
-const c = (code, s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
-const ICON = { problem: c("31", "✖ problem"), warn: c("33", "▲ check  "), info: c("36", "ℹ info   "), good: c("32", "✔ good   ") };
+const c = (code: string, s: string | number): string => (color ? `\x1b[${code}m${s}\x1b[0m` : String(s));
+const ICON: Record<Severity, string> = { problem: c("31", "✖ problem"), warn: c("33", "▲ check  "), info: c("36", "ℹ info   "), good: c("32", "✔ good   ") };
 
-const all = [];
+const all: { file: string; reports: ReportOrError[] }[] = [];
 for (const file of files) {
   let reports = analyze(readFileSync(file));
   if (only) reports = reports.filter((r) => r.index === only - 1);
@@ -39,7 +40,7 @@ if (json) {
   for (const { file, reports } of all) {
     for (const r of reports) {
       console.log(c("1", `\n${file} · flight ${r.index + 1}`));
-      if (r.error) { console.log(`  Couldn't read this flight: ${r.error}`); continue; }
+      if (isError(r)) { console.log(`  Couldn't read this flight: ${r.error}`); continue; }
       const fl = r.flight;
       console.log(c("2", `  ${fl.firmware}${fl.craft ? ` · ${fl.craft}` : ""} · ${fl.flyingS}s flying · logged at ${fl.sampleRateHz} Hz`));
       console.log(`  Health score: ${c("1", r.score)}/100\n`);

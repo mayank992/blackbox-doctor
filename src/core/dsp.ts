@@ -1,7 +1,9 @@
+import type { Spectrum } from "./types.js";
+
 // Small signal-processing helpers. No dependencies, works in Node and browsers.
 
 /** In-place iterative radix-2 FFT. re/im lengths must be the same power of two. */
-export function fft(re, im) {
+export function fft(re: Float64Array, im: Float64Array): void {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -31,34 +33,34 @@ export function fft(re, im) {
   }
 }
 
-export function ifft(re, im) {
+export function ifft(re: Float64Array, im: Float64Array): void {
   for (let i = 0; i < im.length; i++) im[i] = -im[i];
   fft(re, im);
   const n = re.length;
   for (let i = 0; i < n; i++) { re[i] /= n; im[i] = -im[i] / n; }
 }
 
-export const nextPow2 = (n) => 2 ** Math.ceil(Math.log2(Math.max(2, n)));
+export const nextPow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(2, n)));
 
-export function hann(n) {
+export function hann(n: number): Float64Array {
   const w = new Float64Array(n);
   for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
   return w;
 }
 
-export function mean(a, from = 0, to = a.length) {
+export function mean(a: ArrayLike<number>, from = 0, to = a.length): number {
   let s = 0;
   for (let i = from; i < to; i++) s += a[i];
   return to > from ? s / (to - from) : 0;
 }
 
-export function rms(a) {
+export function rms(a: ArrayLike<number>): number {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += a[i] * a[i];
   return a.length ? Math.sqrt(s / a.length) : 0;
 }
 
-export function percentile(a, p) {
+export function percentile(a: ArrayLike<number>, p: number): number {
   if (!a.length) return NaN;
   const s = Float64Array.from(a).sort();
   return s[Math.min(s.length - 1, Math.max(0, Math.round((p / 100) * (s.length - 1))))];
@@ -69,7 +71,7 @@ export function percentile(a, p) {
  * so callers can choose which parts of the flight to look at.
  * Returns amplitude in signal units (e.g. deg/s) per frequency bin.
  */
-export function welch(signal, starts, size, sampleRate) {
+export function welch(signal: Float64Array, starts: number[], size: number, sampleRate: number): Spectrum & { windows: number } {
   const w = hann(size);
   const wsum = w.reduce((s, x) => s + x, 0);
   const bins = size / 2 + 1;
@@ -90,7 +92,7 @@ export function welch(signal, starts, size, sampleRate) {
 }
 
 /** Simple one-pole high-pass, enough to strip slow stick movement before measuring jitter. */
-export function highpass(signal, cutoffHz, sampleRate) {
+export function highpass(signal: ArrayLike<number>, cutoffHz: number, sampleRate: number): Float64Array {
   const out = new Float64Array(signal.length);
   const rc = 1 / (2 * Math.PI * cutoffHz), dt = 1 / sampleRate, a = rc / (rc + dt);
   for (let i = 1; i < signal.length; i++) out[i] = a * (out[i - 1] + signal[i] - signal[i - 1]);
@@ -98,14 +100,14 @@ export function highpass(signal, cutoffHz, sampleRate) {
 }
 
 /** Band energy: RMS of amplitude-spectrum bins between lo and hi Hz. */
-export function bandAmp({ freqs, amp }, lo, hi) {
+export function bandAmp({ freqs, amp }: Spectrum, lo: number, hi: number): number {
   let s = 0;
   for (let k = 0; k < freqs.length; k++) if (freqs[k] >= lo && freqs[k] < hi) s += amp[k] * amp[k];
   return Math.sqrt(s);
 }
 
 /** Frequency of the tallest bin between lo and hi Hz. */
-export function peakIn({ freqs, amp }, lo, hi) {
+export function peakIn({ freqs, amp }: Spectrum, lo: number, hi: number): { freq: number; amp: number } {
   let best = -1, f = NaN;
   for (let k = 0; k < freqs.length; k++) {
     if (freqs[k] >= lo && freqs[k] <= hi && amp[k] > best) { best = amp[k]; f = freqs[k]; }

@@ -1,16 +1,18 @@
 // Pulls the signals the checks need out of a parsed log, in real units,
 // and works out which part of the log was actual flying.
 
-const AXES = ["roll", "pitch", "yaw"];
+import type { Axes3, FirmwareInfo, Flight, ParsedLog, SysConfig } from "./types.js";
+
+const AXES = ["roll", "pitch", "yaw"] as const;
 const DEBUG_GYRO_SCALED = 6; // Betaflight debug mode that logs unfiltered gyro in debug[0..2]
 
-function field(log, name) {
+function field(log: ParsedLog, name: string): Float64Array | null {
   return log.fields[name] ?? null;
 }
 
-export function firmwareInfo(sys) {
-  const rev = sys["Firmware revision"] ?? "";
-  const kind = /betaflight/i.test(rev) ? "Betaflight"
+export function firmwareInfo(sys: SysConfig): FirmwareInfo {
+  const rev: string = sys["Firmware revision"] ?? "";
+  const kind: FirmwareInfo["kind"] = /betaflight/i.test(rev) ? "Betaflight"
     : /inav/i.test(rev) ? "INAV"
     : /emuflight/i.test(rev) ? "EmuFlight"
     : /rotorflight/i.test(rev) ? "Rotorflight"
@@ -26,7 +28,7 @@ export function firmwareInfo(sys) {
   };
 }
 
-export function buildFlight(log) {
+export function buildFlight(log: ParsedLog): Flight {
   const sys = log.sysConfig;
   const fw = firmwareInfo(sys);
   const n = log.frameCount;
@@ -37,13 +39,13 @@ export function buildFlight(log) {
 
   // Unfiltered gyro: newer firmware can log it as its own field; older logs carry it
   // in debug[0..2] when debug_mode = GYRO_SCALED.
-  let gyroRaw = AXES.map((_, a) => field(log, `gyroUnfilt[${a}]`));
-  let gyroRawSource = gyroRaw.every(Boolean) ? "gyroUnfilt" : null;
+  let raw = AXES.map((_, a) => field(log, `gyroUnfilt[${a}]`));
+  let gyroRawSource: Flight["gyroRawSource"] = raw.every(Boolean) ? "gyroUnfilt" : null;
   if (!gyroRawSource && fw.kind === "Betaflight" && Number(sys.debug_mode) === DEBUG_GYRO_SCALED) {
-    gyroRaw = AXES.map((_, a) => field(log, `debug[${a}]`));
-    gyroRawSource = gyroRaw.every(Boolean) ? "debug" : null;
+    raw = AXES.map((_, a) => field(log, `debug[${a}]`));
+    gyroRawSource = raw.every(Boolean) ? "debug" : null;
   }
-  if (!gyroRawSource) gyroRaw = null;
+  const gyroRaw = gyroRawSource ? (raw as Axes3) : null;
 
   // Throttle as 0..100 %.
   const rcThr = field(log, "rcCommand[3]");
@@ -76,7 +78,8 @@ export function buildFlight(log) {
 
   return {
     sys, fw, n, rate, time: log.time,
-    gyro, setpoint, gyroRaw, gyroRawSource, throttle, motors, vbat, flying, flyingSeconds,
+    // Checks only read gyro/setpoint when hasGyro/hasSetpoint say they exist.
+    gyro: gyro as Axes3, setpoint: setpoint as Axes3, gyroRaw, gyroRawSource, throttle, motors, vbat, flying, flyingSeconds,
     hasGyro: gyro.every(Boolean),
     hasSetpoint: setpoint.every(Boolean),
   };

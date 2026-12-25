@@ -37,7 +37,7 @@ It runs entirely in your browser. Your log is never uploaded.
 | **Log setup** | Missing answers | Logging rate, unfiltered gyro, flight length |
 
 Every finding includes the numbers behind it, and every threshold lives in one place
-([`src/core/diagnose.js`](src/core/diagnose.js)) so you can see exactly why it said what it said.
+([`src/core/diagnose.ts`](src/core/diagnose.ts)) so you can see exactly why it said what it said.
 
 ## Getting a good log
 
@@ -49,13 +49,13 @@ Every finding includes the numbers behind it, and every threshold lives in one p
 ## Command line and scripting
 
 ```bash
-node bin/blackbox-doctor.js LOG00001.BFL          # readable report
-node bin/blackbox-doctor.js LOG00001.BFL --json   # full report as JSON, for scripts, bots or AI assistants
+node dist/bin/blackbox-doctor.js LOG00001.BFL          # readable report
+node dist/bin/blackbox-doctor.js LOG00001.BFL --json   # full report as JSON, for scripts, bots or AI assistants
 ```
 
 (Once it's on npm this becomes `npx blackbox-doctor LOG00001.BFL`.)
 
-Or use it as a library (Node 18+ or any modern browser, no dependencies):
+Or use it as a library (Node 18+ or any modern browser, no runtime dependencies, TypeScript types included):
 
 ```js
 import { analyze } from "blackbox-doctor";
@@ -68,15 +68,17 @@ console.log(report.score, report.findings.map((f) => f.title));
 - **Parsing** uses [Betaflight's own blackbox parser](src/vendor/betaflight/), vendored from
   the official viewer, so it reads every log the official Blackbox Viewer reads, including 2025.12
   and 2026.x firmware. INAV, EmuFlight and Rotorflight logs mostly load too; the advice is written for Betaflight.
-- **Analysis** is plain JavaScript in [`src/core/`](src/core/): FFT spectra, Wiener-style
-  deconvolution for the step response, and a set of readable rules. No build step, no dependencies.
-- **The web page** is static HTML ([`index.html`](index.html), [`web/`](web/)) and can be hosted
-  anywhere, including GitHub Pages.
+- **Analysis** is TypeScript in [`src/core/`](src/core/): FFT spectra, Wiener-style
+  deconvolution for the step response, and a set of readable rules. No runtime dependencies.
+- **The web page** is static HTML ([`index.html`](index.html), [`web/`](web/)). The compiled JavaScript is committed in `dist/`,
+  so GitHub Pages serves it straight from the repo with no build step.
 
 Run it locally:
 
 ```bash
 git clone https://github.com/mayank992/blackbox-doctor && cd blackbox-doctor
+npm install       # TypeScript, for development only
+npm run build     # compiles src/ and web/ into dist/
 npm run serve     # http://localhost:8080
 npm test
 ```

@@ -1,11 +1,12 @@
 // Turns a flight into numbers. No judgement here: diagnose.js decides what's good or bad.
 import { welch, nextPow2, highpass, rms, percentile, mean } from "./dsp.js";
 import { stepResponse } from "./step.js";
+import type { BatteryMeasure, Flight, Measurements, MotorMeasure, NoiseMeasure, Peak, PropwashMeasure, Range, Spectrum, ThrottleBin } from "./types.js";
 
 const THROTTLE_BINS = 10;
 
 /** RMS in signal units of the part of an amplitude spectrum between lo and hi Hz. */
-function bandRms(spec, lo, hi) {
+function bandRms(spec: Spectrum, lo: number, hi: number): number {
   let s = 0;
   for (let k = 0; k < spec.freqs.length; k++) {
     if (spec.freqs[k] >= lo && spec.freqs[k] < hi) s += spec.amp[k] * spec.amp[k];
@@ -13,21 +14,21 @@ function bandRms(spec, lo, hi) {
   return Math.sqrt(s / 2 / 1.5); // amplitude -> RMS, and Hann window noise bandwidth
 }
 
-function windowStarts(range, size, step = size >> 1) {
-  const out = [];
+function windowStarts(range: Range, size: number, step = size >> 1): number[] {
+  const out: number[] = [];
   for (let s = range.start; s + size <= range.end; s += step) out.push(s);
   return out;
 }
 
-function avgSpectra(specs) {
+function avgSpectra(specs: Spectrum[]): Spectrum {
   const amp = new Float64Array(specs[0].amp.length);
   for (const s of specs) for (let k = 0; k < amp.length; k++) amp[k] += s.amp[k] / specs.length;
   return { freqs: specs[0].freqs, amp };
 }
 
-function findPeak(spec, lo, hi) {
+function findPeak(spec: Spectrum, lo: number, hi: number): Peak {
   let best = -1, f = NaN;
-  const inBand = [];
+  const inBand: number[] = [];
   for (let k = 0; k < spec.freqs.length; k++) {
     if (spec.freqs[k] < lo || spec.freqs[k] > hi) continue;
     inBand.push(spec.amp[k]);
@@ -37,13 +38,13 @@ function findPeak(spec, lo, hi) {
   return { freq: f, amp: best, prominence: floor > 0 ? best / floor : 0 };
 }
 
-function measureNoise(fl) {
+function measureNoise(fl: Flight): NoiseMeasure | null {
   const size = Math.max(256, nextPow2(fl.rate * 0.5));
   const starts = windowStarts(fl.flying, size);
   if (starts.length < 4) return null;
   const nyq = fl.rate / 2;
 
-  const perAxis = (sig) => welch(sig, starts, size, fl.rate);
+  const perAxis = (sig: Float64Array) => welch(sig, starts, size, fl.rate);
   const filtered = fl.gyro.map(perAxis);
   const raw = fl.gyroRaw ? fl.gyroRaw.map(perAxis) : null;
   const rp = avgSpectra(filtered.slice(0, 2));
@@ -52,12 +53,12 @@ function measureNoise(fl) {
   // Throttle-binned spectra (roll+pitch, unfiltered when we have it) for the heatmap
   // and to tell motor noise (moves with throttle) from frame resonance (doesn't).
   const src = fl.gyroRaw ?? fl.gyro;
-  const byBin = Array.from({ length: THROTTLE_BINS }, () => []);
+  const byBin: number[][] = Array.from({ length: THROTTLE_BINS }, () => []);
   for (const s of starts) {
     const thr = mean(fl.throttle, s, s + size);
     byBin[Math.min(THROTTLE_BINS - 1, Math.floor(thr / (100 / THROTTLE_BINS)))].push(s);
   }
-  const bins = byBin.map((st, b) => {
+  const bins = byBin.map((st, b): ThrottleBin => {
     if (st.length < 2) return { throttle: (b + 0.5) * (100 / THROTTLE_BINS), windows: st.length, spec: null };
     const spec = avgSpectra([welch(src[0], st, size, fl.rate), welch(src[1], st, size, fl.rate)]);
     return { throttle: (b + 0.5) * (100 / THROTTLE_BINS), windows: st.length, spec, peak: findPeak(spec, 80, nyq * 0.95) };
@@ -77,7 +78,7 @@ function measureNoise(fl) {
   };
 }
 
-function measurePropwash(fl) {
+function measurePropwash(fl: Flight): PropwashMeasure | null {
   if (!fl.hasSetpoint) return null;
   const r = fl.rate, n = fl.n;
   const after = Math.round(0.4 * r), look = Math.round(0.25 * r);
@@ -91,14 +92,14 @@ function measurePropwash(fl) {
     for (let i = 1; i < n; i++) out[i] = out[i - 1] + k * (hp[i] - out[i - 1]);
     return out;
   });
-  const winRms = (s) => {
+  const winRms = (s: number) => {
     let acc = 0;
     for (const b of band) for (let i = s; i < s + after; i++) acc += b[i] * b[i];
     return Math.sqrt(acc / (2 * after));
   };
 
   // Throttle chops: throttle falls by 25+ points within a quarter second, to below 35 %.
-  const events = [];
+  const events: number[] = [];
   const { start, end } = fl.flying;
   for (let i = start + look; i + after < end; i++) {
     if (fl.throttle[i] < 35 && fl.throttle[i - look] - fl.throttle[i] > 25) {
@@ -106,7 +107,7 @@ function measurePropwash(fl) {
       i += after; // don't count the same chop twice
     }
   }
-  const baseline = [];
+  const baseline: number[] = [];
   for (let s = start; s + after < end; s += after) baseline.push(winRms(s));
   if (!baseline.length) return null;
   const base = percentile(baseline, 50);
@@ -114,7 +115,7 @@ function measurePropwash(fl) {
   return { events: events.length, eventRms: ev, baselineRms: base, ratio: ev && base ? ev / base : null };
 }
 
-function measureMotors(fl) {
+function measureMotors(fl: Flight): MotorMeasure | null {
   if (!fl.motors.length) return null;
   const { start, end } = fl.flying;
   let sat = 0, satFull = 0, total = 0;
@@ -144,7 +145,7 @@ function measureMotors(fl) {
   };
 }
 
-function measureBattery(fl) {
+function measureBattery(fl: Flight): BatteryMeasure | null {
   if (!fl.vbat) return null;
   const v = fl.vbat.subarray(fl.flying.start, fl.flying.end).filter((x) => x > 1);
   if (v.length < 10) return null;
@@ -155,7 +156,7 @@ function measureBattery(fl) {
   return { cells, startV: vmax, minV: vmin, minCellV: vmin / cells, startCellV: vmax / cells };
 }
 
-export function measure(fl) {
+export function measure(fl: Flight): Measurements {
   const steps = fl.hasSetpoint && fl.hasGyro
     ? [0, 1, 2].map((a) => stepResponse(fl.setpoint[a], fl.gyro[a], fl.rate, fl.flying))
     : [null, null, null];

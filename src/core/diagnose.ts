@@ -1,3 +1,5 @@
+import type { Finding, Flight, Measurements, Peak, Severity, StepResult, ThrottleBin } from "./types.js";
+
 // Rules that turn measurements into findings a pilot can act on.
 // Every threshold lives in THRESHOLDS so it's easy to see, argue about and tune
 // against more real logs. They are starting points, not gospel.
@@ -43,19 +45,27 @@ export const MICRO_THRESHOLDS = {
 };
 
 // Betaflight's default Quad X motor order.
-const QUADX = ["rear right", "front right", "rear left", "front left"];
+const QUADX: string[] = ["rear right", "front right", "rear left", "front left"];
 
-const f0 = (x) => Math.round(x).toString();
-const f1 = (x) => (Math.round(x * 10) / 10).toString();
-const f2 = (x) => (Math.round(x * 100) / 100).toFixed(2);
+const f0 = (x: number) => Math.round(x).toString();
+const f1 = (x: number) => (Math.round(x * 10) / 10).toString();
+const f2 = (x: number) => (Math.round(x * 100) / 100).toFixed(2);
 
-function finding(id, severity, title, summary, { why, fix = [], cli = [], evidence = {} } = {}) {
+interface FindingExtras { why?: string; fix?: string[]; cli?: string[]; evidence?: Record<string, unknown> }
+
+function finding(id: string, severity: Severity, title: string, summary: string, { why, fix = [], cli = [], evidence = {} }: FindingExtras = {}): Finding {
   return { id, severity, title, summary, why, fix, cli, evidence };
 }
 
+export type PeakClass =
+  | { kind: "none"; points: number }
+  | { kind: "motor"; slope: number; from: number; to: number; points: number }
+  | { kind: "fixed"; freq: number; points: number }
+  | { kind: "mixed"; from: number; to: number; points: number };
+
 /** Classify throttle-binned spectrum peaks: do they follow throttle (motors) or stay put (frame)? */
-export function classifyPeaks(bins) {
-  const pts = bins.filter((b) => b.spec && b.windows >= 3 && b.peak && b.peak.prominence >= T.peakProminence);
+export function classifyPeaks(bins: Pick<ThrottleBin, "throttle" | "windows" | "spec" | "peak">[]): PeakClass {
+  const pts = bins.filter((b): b is typeof b & { peak: Peak } => !!b.spec && b.windows >= 3 && !!b.peak && b.peak.prominence >= T.peakProminence);
   if (pts.length < 3) return { kind: "none", points: pts.length };
   const xs = pts.map((b) => b.throttle), ys = pts.map((b) => b.peak.freq);
   const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
@@ -68,7 +78,7 @@ export function classifyPeaks(bins) {
   return { kind: "mixed", from: Math.min(...ys), to: Math.max(...ys), points: pts.length };
 }
 
-export function diagnose(fl, m) {
+export function diagnose(fl: Flight, m: Measurements): Finding[] {
   const micro = (m.battery?.cells ?? 99) <= 2;
   const T = { ...THRESHOLDS, ...(micro ? MICRO_THRESHOLDS : {}) };
   const out = [];
@@ -153,14 +163,14 @@ export function diagnose(fl, m) {
   }
 
   // ---- Tune: step response -----------------------------------------------
-  const tuneIssues = [];
-  for (const axis of ["roll", "pitch"]) {
+  const tuneIssues: { axis: "roll" | "pitch"; kind: "overshoot" | "slow"; s: StepResult }[] = [];
+  for (const axis of ["roll", "pitch"] as const) {
     const s = m.step[axis];
     if (!s || s.windows < T.minStepWindows) continue;
     if (s.overshootPct >= T.overshootWarn) tuneIssues.push({ axis, kind: "overshoot", s });
     else if (s.t50 > T.slowT50) tuneIssues.push({ axis, kind: "slow", s });
   }
-  const judged = ["roll", "pitch"].filter((a) => m.step[a] && m.step[a].windows >= T.minStepWindows);
+  const judged = (["roll", "pitch"] as const).filter((a) => (m.step[a]?.windows ?? 0) >= T.minStepWindows);
   if (!judged.length) {
     out.push(finding("step-data", "info", "Not enough stick movement to judge the tune",
       "Fly a pack with some quick rolls, flips and snap stops, and I can show how well the quad follows your sticks."));
@@ -189,7 +199,7 @@ export function diagnose(fl, m) {
   if (judged.length && !tuneIssues.length) {
     out.push(finding("tune", "good", "The quad follows your sticks well",
       `${judged.length === 2 ? "Roll and pitch settle" : `${judged[0][0].toUpperCase() + judged[0].slice(1)} settles`} with little overshoot and reach${judged.length === 2 ? "" : "es"} your stick input quickly.`,
-      { evidence: Object.fromEntries(judged.map((a) => [a, { overshootPct: m.step[a].overshootPct, t50Ms: m.step[a].t50 }])) }));
+      { evidence: Object.fromEntries(judged.map((a) => [a, { overshootPct: m.step[a]!.overshootPct, t50Ms: m.step[a]!.t50 }])) }));
   }
 
   // ---- Prop wash ---------------------------------------------------------
@@ -209,12 +219,12 @@ export function diagnose(fl, m) {
               ? "Turn on dynamic idle so props keep some grip at zero throttle (about 30 for a 5 inch quad)."
               : "Turn on dynamic idle so props keep some grip at zero throttle. Small quads need a much higher value than 5 inch ones, so start from your quad's Betaflight preset.") : null,
             "Less filter delay helps too, if the noise checks above are clean.",
-            "Flying lines that don't drop straight through your own wash helps as much as any setting."].filter(Boolean),
+            "Flying lines that don't drop straight through your own wash helps as much as any setting."].filter((x): x is string => Boolean(x)),
           cli: bidir && idle === 0 && bigQuad ? ["set dyn_idle_min_rpm = 30", "save"] : [],
-          evidence: pw }));
+          evidence: { ...pw } }));
     } else {
       out.push(finding("propwash", "good", "Prop wash is under control",
-        `The quad stays nearly as steady after throttle chops as in normal flight (${pw.events} chops found).`, { evidence: pw }));
+        `The quad stays nearly as steady after throttle chops as in normal flight (${pw.events} chops found).`, { evidence: { ...pw } }));
     }
   }
 
@@ -261,20 +271,20 @@ export function diagnose(fl, m) {
         `Battery dropped to ${f2(b.minCellV)} V per cell`,
         `This ${b.cells}S pack started at ${f2(b.startCellV)} V per cell. Dropping below ${T.cellSagWarn} V under load ages packs fast${b.minCellV < T.cellSagBad ? ", and below 3.0 V risks damaging them" : ""}.`,
         { fix: ["Land a little earlier, or set a voltage warning in the OSD.", "If this happens on short flights, the pack may be worn out or too small for the build."],
-          evidence: b }));
+          evidence: { ...b } }));
     }
   }
 
   return out;
 }
 
-const ORDER = { problem: 0, warn: 1, info: 2, good: 3 };
-export function sortFindings(list) {
+const ORDER: Record<Severity, number> = { problem: 0, warn: 1, info: 2, good: 3 };
+export function sortFindings(list: Finding[]): Finding[] {
   return [...list].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
 }
 
 /** A rough 0-100 health score so pilots can compare flights at a glance. */
-export function score(findings) {
+export function score(findings: Finding[]): number {
   let s = 100;
   for (const f of findings) {
     if (f.id === "log-rate") continue; // a logging setting, not the quad's health

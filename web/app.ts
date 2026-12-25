@@ -1,28 +1,32 @@
-import { analyze, VERSION } from "../src/core/index.js";
+import { analyze, VERSION, isError } from "../src/core/index.js";
+import type { Finding, Report, ReportOrError } from "../src/core/index.js";
 import { spectrumChart, stepChart, heatmapChart } from "./charts.js";
 
 console.debug = () => {};
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const $ = <T extends HTMLElement = HTMLElement>(s: string): T => document.querySelector<T>(s)!;
+const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"]/g, (ch) => ESC[ch]);
 const SHORT_FLIGHT_S = 10;
 // Findings about how the log was recorded, not about the quad: shown as tips.
 const LOG_SETUP = new Set(["log-rate", "no-raw-gyro", "short-log", "step-data"]);
-const isFix = (f) => (f.severity === "problem" || f.severity === "warn") && !LOG_SETUP.has(f.id);
+const isFix = (f: Finding): boolean => (f.severity === "problem" || f.severity === "warn") && !LOG_SETUP.has(f.id);
 
-let reports = [], current = 0, showShort = false;
+let reports: ReportOrError[] = [], current = 0, showShort = false;
+const okReports = (): Report[] => reports.filter((r): r is Report => !isError(r));
 
 $("#version").textContent = `Blackbox Doctor v${VERSION}`;
 
-function show(view) {
+type View = "start" | "loading" | "error" | "report";
+function show(view: View): void {
   for (const id of ["start", "loading", "error", "report"]) $(`#${id}`).hidden = id !== view;
   $("#again").hidden = view === "start" || view === "loading";
   window.scrollTo({ top: 0 });
 }
 
-const verdict = (s) => (s >= 85 ? ["good", "In good shape"] : s >= 60 ? ["mid", "A few things to look at"] : ["bad", "Needs attention"]);
-const usable = () => reports.filter((r) => !r.error && r.flight.flyingS >= SHORT_FLIGHT_S);
+const verdict = (s: number): ["good" | "mid" | "bad", string] => (s >= 85 ? ["good", "In good shape"] : s >= 60 ? ["mid", "A few things to look at"] : ["bad", "Needs attention"]);
+const usable = (): Report[] => okReports().filter((r) => r.flight.flyingS >= SHORT_FLIGHT_S);
 
-async function run(name, getBytes) {
+async function run(name: string, getBytes: () => Promise<ArrayBuffer>): Promise<void> {
   show("loading");
   $("#loading-text").textContent = `Reading ${name}…`;
   await new Promise((r) => setTimeout(r, 40)); // let the spinner paint before the heavy work
@@ -31,8 +35,9 @@ async function run(name, getBytes) {
     $("#loading-text").textContent = "Checking each flight…";
     await new Promise((r) => setTimeout(r, 20));
     reports = analyze(bytes);
-    const ok = reports.filter((r) => !r.error);
-    if (!ok.length) throw new Error(reports[0]?.error || "There are no flights in it. Is it a Betaflight blackbox log?");
+    const ok = okReports();
+    const first = reports[0];
+    if (!ok.length) throw new Error((first && isError(first) && first.error) || "There are no flights in it. Is it a Betaflight blackbox log?");
     const pool = usable().length ? usable() : ok;
     // Start on the longest real flight: it has the most to say.
     current = pool.reduce((a, b) => (b.flight.flyingS > a.flight.flyingS ? b : a)).index;
@@ -40,16 +45,16 @@ async function run(name, getBytes) {
     show("report");
     render();
   } catch (err) {
-    $("#error-text").textContent = String(err.message || err);
+    $("#error-text").textContent = String((err as Error)?.message || err);
     show("error");
   }
 }
 
 /** Issues that keep coming back across the flights in one file. */
-function overview() {
+function overview(): string {
   const flights = usable();
   if (flights.length < 2) return "";
-  const seen = new Map();
+  const seen = new Map<string, { title: string; flights: number[] }>();
   for (const r of flights) {
     for (const f of r.findings) {
       if (!isFix(f)) continue;
@@ -66,7 +71,7 @@ function overview() {
   return `<div class="overview"><h2>Across your ${flights.length} flights</h2>${body}</div>`;
 }
 
-function card(f) {
+function card(f: Finding): string {
   const details = f.why || Object.keys(f.evidence || {}).length;
   return `<article class="finding ${f.severity}">
     <h3><span class="dot" aria-hidden="true"></span>${esc(f.title)}</h3>
@@ -77,10 +82,10 @@ function card(f) {
   </article>`;
 }
 
-function renderFlights() {
+function renderFlights(): void {
   if (reports.length < 2) { $("#flights").innerHTML = ""; return; }
-  const short = reports.filter((r) => !r.error && r.flight.flyingS < SHORT_FLIGHT_S && r.index !== current);
-  const list = reports.filter((r) => !r.error && (showShort || r.flight.flyingS >= SHORT_FLIGHT_S || r.index === current));
+  const short = okReports().filter((r) => r.flight.flyingS < SHORT_FLIGHT_S && r.index !== current);
+  const list = okReports().filter((r) => (showShort || r.flight.flyingS >= SHORT_FLIGHT_S || r.index === current));
   $("#flights").innerHTML = `<p class="hint">This log has ${reports.length} flights. Pick one:</p><div class="chips">${list.map((r) => {
     const [cls] = verdict(r.score);
     return `<button class="chip ${r.index === current ? "on" : ""}" data-i="${r.index}" aria-pressed="${r.index === current}">
@@ -88,8 +93,9 @@ function renderFlights() {
   }).join("")}${!showShort && short.length ? `<button class="chip more-chip" data-short>+${short.length} short</button>` : ""}</div>`;
 }
 
-function render() {
+function render(): void {
   const r = reports[current];
+  if (!r || isError(r)) return;
   $("#overview").innerHTML = overview();
   renderFlights();
   const fl = r.flight;
@@ -121,9 +127,11 @@ function render() {
   drawCharts();
 }
 
-function drawCharts() {
-  if (!$("#evidence").open) return; // canvases have no size while closed
-  const ch = reports[current].charts;
+function drawCharts(): void {
+  if (!$<HTMLDetailsElement>("#evidence").open) return; // canvases have no size while closed
+  const r = reports[current];
+  if (!r || isError(r)) return;
+  const ch = r.charts;
   requestAnimationFrame(() => {
     if (ch.spectrum) spectrumChart($("#c-spectrum"), ch.spectrum, ch.filters);
     if (ch.heatmap) { heatmapChart($("#c-heat"), ch.heatmap); $("#heat-src").textContent = ch.heatmap.source; }
@@ -131,7 +139,7 @@ function drawCharts() {
   });
 }
 
-function markdown(r) {
+function markdown(r: Report): string {
   const fl = r.flight;
   const lines = [`**Blackbox Doctor report** · ${fl.craft ? `${fl.craft} · ` : ""}${fl.firmware} · ${Math.round(fl.flyingS)} s · logged at ${fl.sampleRateHz} Hz · score ${r.score}/100`, ""];
   const fix = r.findings.filter(isFix);
@@ -142,7 +150,7 @@ function markdown(r) {
   return lines.join("\n");
 }
 
-async function copy(text, btn, done) {
+async function copy(text: string, btn: HTMLElement, done: string): Promise<void> {
   const label = btn.textContent;
   try { await navigator.clipboard.writeText(text); btn.textContent = done; }
   catch { btn.textContent = "Couldn't copy"; }
@@ -151,33 +159,38 @@ async function copy(text, btn, done) {
 
 // ---- Events ---------------------------------------------------------------
 $("#flights").addEventListener("click", (e) => {
-  if (e.target.closest("[data-short]")) { showShort = true; renderFlights(); return; }
-  const b = e.target.closest("button[data-i]");
+  const t = e.target as HTMLElement;
+  if (t.closest("[data-short]")) { showShort = true; renderFlights(); return; }
+  const b = t.closest<HTMLElement>("button[data-i]");
   if (b) { current = Number(b.dataset.i); render(); $("#summary").scrollIntoView?.({ behavior: "smooth", block: "start" }); }
 });
 document.addEventListener("click", (e) => {
-  const c = e.target.closest("[data-copy]");
-  if (c) copy(c.dataset.copy, c, "Copied");
-  if (e.target.closest("[data-restart]")) { $("#file").value = ""; show("start"); }
+  const t = e.target as HTMLElement;
+  const c = t.closest<HTMLElement>("[data-copy]");
+  if (c) copy(c.dataset.copy ?? "", c, "Copied");
+  if (t.closest("[data-restart]")) { $<HTMLInputElement>("#file").value = ""; show("start"); }
 });
-$("#again").addEventListener("click", () => { $("#file").value = ""; show("start"); });
-$("#share").addEventListener("click", (e) => copy(markdown(reports[current]), e.currentTarget, "Copied, ready to paste"));
+$("#again").addEventListener("click", () => { $<HTMLInputElement>("#file").value = ""; show("start"); });
+$("#share").addEventListener("click", (e) => {
+  const r = reports[current];
+  if (r && !isError(r)) copy(markdown(r), e.currentTarget as HTMLElement, "Copied, ready to paste");
+});
 $("#evidence").addEventListener("toggle", drawCharts);
 
 const drop = $("#drop");
-const pick = (file) => file && run(file.name, () => file.arrayBuffer());
-$("#file").addEventListener("change", (e) => pick(e.target.files[0]));
+const pick = (file: File | undefined | null) => file && run(file.name, () => file.arrayBuffer());
+$("#file").addEventListener("change", (e) => pick((e.target as HTMLInputElement).files?.[0]));
 drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-drop.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); drop.classList.remove("over"); pick(e.dataTransfer.files[0]); });
+drop.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); drop.classList.remove("over"); pick(e.dataTransfer?.files[0]); });
 // Dropping anywhere on the start screen works too.
 document.addEventListener("dragover", (e) => e.preventDefault());
-document.addEventListener("drop", (e) => { e.preventDefault(); if (!$("#start").hidden) pick(e.dataTransfer.files[0]); });
+document.addEventListener("drop", (e) => { e.preventDefault(); if (!$("#start").hidden) pick(e.dataTransfer?.files[0]); });
 $("#sample").addEventListener("click", () =>
   run("sample flight (Betaflight 4.3, 5 inch)", async () => {
     const res = await fetch("samples/sample-betaflight-4.3.bfl");
     if (!res.ok) throw new Error("The sample log couldn't be loaded.");
     return res.arrayBuffer();
   }));
-let resizeTimer;
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => reports.length && drawCharts(), 150); });

@@ -2,7 +2,7 @@
 // Usage: node scripts/demo-svg.js [log] > docs/demo.svg
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { analyze } from "../src/core/index.js";
+import { analyze } from "../dist/src/core/index.js";
 
 console.debug = () => {};
 const path = process.argv[2] ?? fileURLToPath(new URL("../samples/sample-betaflight-4.3.bfl", import.meta.url));
