@@ -26,6 +26,9 @@ function show(view: View): void {
   window.scrollTo?.({ top: 0 });
 }
 
+const SEV_LABEL: Record<Finding["severity"], string> = { problem: "Problem", warn: "Check", good: "Good", info: "Tip" };
+const sev = (f: Pick<Finding, "severity">): string => `<span class="sev ${f.severity}">${SEV_LABEL[f.severity]}</span>`;
+
 const verdict = (s: number): string => (s >= 85 ? "In good shape" : s >= 60 ? "A few things to fix" : "Needs attention");
 
 async function run(name: string, getBytes: () => Promise<ArrayBuffer>): Promise<void> {
@@ -72,16 +75,20 @@ function render(): void {
     <p class="verdict">${verdict(r.score)}</p>
     <p class="small">${esc(fl.craft || "Your quad")}${reports.length > 1 ? `, flight ${r.index + 1}` : ""} · ${Math.round(fl.flyingS)} s of flying</p>`;
 
-  // This flight's fixes first, then problems that keep coming back in other flights.
-  const n = usable().length;
-  const top = [
-    ...fixes.map((f) => ({ title: f.title, fix: f.fix[0] ?? f.summary })),
-    ...recurring().filter((e) => !fixes.some((f) => f.id === e.id)).map((e) => ({ title: `${e.title} (in ${e.n} of ${n} flights)`, fix: e.fix })),
-  ].slice(0, TOP_FIXES);
+  // Score and fixes both describe the selected flight.
+  const top = fixes.slice(0, TOP_FIXES);
   $("#fix").innerHTML = top.length
-    ? top.map((f) => `<li><b>${esc(f.title)}</b><p>${esc(f.fix)}</p></li>`).join("")
-    : `<li class="ok">Nothing to fix in this flight.</li>`;
+    ? top.map((f) => `<li><b>${sev(f)}${esc(f.title)}</b><p>${esc(f.fix[0] ?? f.summary)}</p></li>`).join("")
+      + (fixes.length > TOP_FIXES ? `<li class="ok">${fixes.length - TOP_FIXES} more under More details.</li>` : "")
+    : `<li class="ok">${sev({ severity: "good" } as Finding)}Nothing to fix in this flight.</li>`;
   $("#fix").style.listStyle = top.length ? "" : "none";
+
+  // Problems that repeat in other flights get their own line, clearly labelled as such.
+  const n = usable().length;
+  const others = recurring().filter((e) => !fixes.some((f) => f.id === e.id));
+  $("#across").innerHTML = others.length
+    ? `Across your ${n} flights: ${others.map((e) => `${esc(e.title)} in ${e.n} of them`).join("; ")}. Pick a flight above to see it.`
+    : "";
 
   renderFlights();
   renderDetails(r, fixes);
@@ -89,22 +96,21 @@ function render(): void {
   $("#chart-step").hidden = !Object.keys(ch.step).length;
   $("#chart-noise").hidden = !ch.spectrum;
   $("#chart-heat").hidden = !ch.heatmap;
+  drawQuick();
   drawCharts();
 }
 
 function renderFlights(): void {
   const list = usable();
   if (reports.length < 2 || list.length < 2) { $("#flights").innerHTML = ""; return; }
-  const again = recurring();
   $("#flights").innerHTML = `
-    <p class="small">This log has ${list.length} flights${reports.length > list.length ? ` (plus ${reports.length - list.length} very short ones)` : ""}.
-    ${again.length ? `Seen in more than one: ${again.map((e) => `${esc(e.title)} (${e.n})`).join("; ")}.` : "No problem repeats across flights."}</p>
+    <p class="small">This log has ${list.length} flights${reports.length > list.length ? ` (plus ${reports.length - list.length} very short ones)` : ""}. Showing flight ${current + 1}.</p>
     <div class="chips">${list.map((r) => `<button class="chip ${r.index === current ? "on" : ""}" data-i="${r.index}" aria-pressed="${r.index === current}">Flight ${r.index + 1} · ${r.score}</button>`).join("")}</div>`;
 }
 
 function renderDetails(r: Report, fixes: Finding[]): void {
   const item = (f: Finding, tag = "") => `<div class="item">
-    <h3>${esc(f.title)}${tag ? `<span class="tag">${tag}</span>` : ""}</h3>
+    <h3>${sev(f)}${esc(f.title)}${tag ? `<span class="tag">${tag}</span>` : ""}</h3>
     <p>${esc(f.summary)}${f.why ? ` ${esc(f.why)}` : ""}</p>
     ${f.fix.length ? `<ol>${f.fix.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
     ${f.cli.length ? `<pre>${esc(f.cli.join("\n"))}</pre>` : ""}
@@ -113,9 +119,25 @@ function renderDetails(r: Report, fixes: Finding[]): void {
   const tips = r.findings.filter((f) => !isFix(f) && f.severity !== "good");
   $("#details").innerHTML =
     fixes.map((f) => item(f)).join("") +
-    good.map((f) => item(f, "looks good")).join("") +
+    good.map((f) => item(f)).join("") +
     tips.map((f) => item(f, "logging tip")).join("") +
     `<p class="small">${esc(r.flight.firmware)} · logged at ${r.flight.sampleRateHz} Hz</p>`;
+}
+
+/** One small chart next to the fixes: the step response if there's enough stick movement, else vibration. */
+function drawQuick(): void {
+  const r = reports[current];
+  if (!r || isError(r)) return;
+  const ch = r.charts;
+  const hasStep = Object.keys(ch.step).length > 0;
+  $("#quick").hidden = !hasStep && !ch.spectrum;
+  $("#quick-cap").textContent = hasStep
+    ? "How the quad follows your sticks. Good: rises fast and sits on the dashed line."
+    : "Vibration after filtering. Good: low and flat.";
+  requestAnimationFrame(() => {
+    if (hasStep) stepChart($("#c-quick"), ch.step);
+    else if (ch.spectrum) spectrumChart($("#c-quick"), ch.spectrum, ch.filters);
+  });
 }
 
 function drawCharts(): void {
@@ -135,7 +157,7 @@ function markdown(r: Report): string {
   const fixes = r.findings.filter(isFix);
   return [
     `**Blackbox Doctor** · ${fl.craft ? `${fl.craft} · ` : ""}${fl.firmware} · score ${r.score}/100`,
-    ...(fixes.length ? fixes.map((f) => `- ${f.title}. ${f.summary}`) : ["- Nothing to fix."]),
+    ...(fixes.length ? fixes.map((f) => `- ${SEV_LABEL[f.severity]}: ${f.title}. ${f.summary}`) : ["- Nothing to fix."]),
     "",
     `_Free log reader: ${location.origin}${location.pathname}_`,
   ].join("\n");
@@ -177,4 +199,4 @@ $("#sample").addEventListener("click", () =>
     return res.arrayBuffer();
   }));
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawCharts, 150); });
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { drawQuick(); drawCharts(); }, 150); });

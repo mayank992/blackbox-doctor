@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blackbox Doctor</title>
-  <meta name="claude:search" content="A free tool that reads a Betaflight FPV drone blackbox log in the browser and tells you in plain words what to fix. Drop a .bbl or .bfl file to get a score and up to three fixes, with charts and details behind one toggle. Similar to PIDtoolbox or Blackbox Explorer, but focused on diagnosis.">
+  <meta name="claude:search" content="A free tool that reads a Betaflight FPV drone blackbox log in the browser and tells you in plain words what to fix. Drop a .bbl or .bfl file to get a score, up to three fixes with severity labels and one chart, with more charts and details behind one toggle. Similar to PIDtoolbox or Blackbox Explorer, but focused on diagnosis.">
   <meta name="description" content="Drop in a Betaflight blackbox log and get told, in plain words, what to fix on your quad. Runs in your browser, nothing is uploaded.">
   <link rel="stylesheet" href="web/style.css">
 </head>
@@ -40,12 +40,21 @@
     </section>
 
     <section id="report" hidden>
-      <div id="summary"></div>
-      <ol id="fix" class="fix"></ol>
+      <div id="flights"></div>
+      <div class="result">
+        <div class="left">
+          <div id="summary"></div>
+          <ol id="fix" class="fix"></ol>
+          <p id="across" class="small"></p>
+        </div>
+        <figure id="quick" class="quick">
+          <figcaption id="quick-cap"></figcaption>
+          <canvas id="c-quick"></canvas>
+        </figure>
+      </div>
 
       <details id="more" class="more">
         <summary>More details</summary>
-        <div id="flights"></div>
         <div id="details"></div>
         <div id="charts">
           <figure id="chart-step"><figcaption>How the quad follows your sticks (good: rises fast, sits on the dashed line)</figcaption><canvas id="c-step"></canvas></figure>
