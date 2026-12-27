@@ -46,7 +46,11 @@ async function run(name: string, getBytes: () => Promise<ArrayBuffer>): Promise<
     show("report");
     render();
   } catch (err) {
-    $("#error-text").textContent = String((err as Error)?.message || err);
+    const msg = String((err as Error)?.message || err);
+    // The parser's own wording is technical; say what it means for the pilot.
+    $("#error-text").textContent = /header|definitions|corrupt/i.test(msg)
+      ? "The file looks cut off or damaged, so the start of the log can't be read."
+      : msg;
     show("error");
   }
 }
@@ -72,7 +76,7 @@ function render(): void {
 
   $("#summary").innerHTML = `
     <div class="score">${r.score}<small> / 100</small></div>
-    <p class="verdict">${verdict(r.score)}</p>
+    <p class="verdict">${fl.flyingS < SHORT_FLIGHT_S ? "Too short to judge well" : verdict(r.score)}</p>
     <p class="small">${esc(fl.craft || "Your quad")}${reports.length > 1 ? `, flight ${r.index + 1}` : ""} · ${Math.round(fl.flyingS)} s of flying</p>`;
 
   // Score and fixes both describe the selected flight.
